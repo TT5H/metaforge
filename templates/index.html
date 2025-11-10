@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Word Document Metadata Editor | Edit .docx Properties</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        
+        /* Toast notifications */
+        .toast {
+            animation: slideInRight 0.3s ease-out, fadeOut 0.3s ease-in 2.7s;
+        }
+        
+        @keyframes slideInRight {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+        
+        @keyframes fadeOut {
+            from { opacity: 1; }
+            to { opacity: 0; }
+        }
+        
+        /* Smooth transitions */
+        .fade-in {
+            animation: fadeIn 0.5s ease-in;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        /* Pulse animation */
+        .pulse-slow {
+            animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        
+        /* Shake animation for errors */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-10px); }
+            75% { transform: translateX(10px); }
+        }
+        
+        .shake {
+            animation: shake 0.5s;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-500 min-h-screen py-8 px-4 transition-colors duration-300">
+    <!-- Toast Container -->
+    <div id="toastContainer" class="fixed top-4 right-4 z-50 space-y-2"></div>
+    
+    <!-- Dark Mode Toggle -->
+    <button id="darkModeToggle" onclick="toggleDarkMode()" 
+            class="fixed top-4 left-4 z-40 w-12 h-12 bg-white/20 backdrop-blur-sm rounded-full flex items-center justify-center text-white hover:bg-white/30 transition-all duration-200 shadow-lg">
+        <i class="fas fa-moon" id="darkModeIcon"></i>
+    </button>
+    
+    <!-- Keyboard Shortcuts Help -->
+    <button onclick="toggleShortcuts()" 
+            class="fixed bottom-4 right-4 z-40 w-12 h-12 bg-white/20 backdrop-blur-sm rounded-full flex items-center justify-center text-white hover:bg-white/30 transition-all duration-200 shadow-lg"
+            title="Keyboard Shortcuts (?)">
+        <i class="fas fa-question"></i>
+    </button>
+    
+    <div class="max-w-6xl mx-auto">
+        <!-- Header -->
+        <header class="text-center text-white mb-8 fade-in">
+            <div class="inline-flex items-center justify-center mb-4 bg-white/20 backdrop-blur-sm rounded-full px-6 py-3 shadow-lg">
+                <i class="fas fa-file-word text-3xl mr-3"></i>
+                <h1 class="text-4xl md:text-5xl font-bold drop-shadow-lg">Word Metadata Editor</h1>
+            </div>
+            <p class="text-lg md:text-xl text-white/90 font-light">
+                <i class="fas fa-edit mr-2"></i>Edit document properties, editing time, and metadata with ease
+            </p>
+            <p class="text-sm text-white/80 mt-2">
+                <i class="fas fa-shield-alt mr-1"></i>Secure • <i class="fas fa-clock mr-1"></i>Fast • <i class="fas fa-trash-alt mr-1"></i>Auto-cleanup
+            </p>
+            <div class="mt-4 flex items-center justify-center gap-4 text-xs text-white/70">
+                <span><kbd class="px-2 py-1 bg-white/20 rounded">Ctrl+O</kbd> Upload</span>
+                <span><kbd class="px-2 py-1 bg-white/20 rounded">Ctrl+S</kbd> Save</span>
+                <span><kbd class="px-2 py-1 bg-white/20 rounded">Esc</kbd> Reset</span>
+            </div>
+        </header>
+
+        <!-- File Upload Section -->
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl mb-6 overflow-hidden transition-all duration-300 fade-in" id="uploadCard">
+            <div class="p-8 md:p-12" id="uploadArea">
+                <div class="text-center">
+                    <div class="inline-flex items-center justify-center w-24 h-24 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full mb-6 shadow-lg pulse-slow">
+                        <i class="fas fa-cloud-upload-alt text-4xl text-white"></i>
+                    </div>
+                    <h3 class="text-2xl font-bold text-gray-800 dark:text-white mb-3">
+                        <i class="fas fa-file-upload mr-2 text-indigo-600 dark:text-indigo-400"></i>Upload Your Document
+                    </h3>
+                    <p class="text-gray-600 dark:text-gray-300 mb-6 max-w-md mx-auto">
+                        Drag and drop your <span class="font-semibold text-indigo-600 dark:text-indigo-400">.docx</span> file here, or click the button below to browse your files
+                    </p>
+                    <input type="file" id="fileInput" accept=".docx" class="hidden">
+                    <button onclick="document.getElementById('fileInput').click()" 
+                            class="inline-flex items-center px-8 py-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200 active:scale-95">
+                        <i class="fas fa-folder-open mr-2"></i>Choose Document
+                    </button>
+                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-4">
+                        <i class="fas fa-info-circle mr-1"></i>Maximum file size: 16MB • Only .docx files supported
+                    </p>
+                </div>
+            </div>
+            <div class="p-12 text-center hidden" id="uploadProgress">
+                <div class="inline-block animate-spin rounded-full h-16 w-16 border-4 border-indigo-600 border-t-transparent mb-4"></div>
+                <p class="text-gray-700 dark:text-gray-300 font-medium">
+                    <i class="fas fa-cog fa-spin mr-2"></i>Processing your document...
+                </p>
+                <p class="text-sm text-gray-500 dark:text-gray-400 mt-2">Extracting metadata properties</p>
+            </div>
+        </div>
+
+        <!-- Metadata Editor Section -->
+        <div class="hidden fade-in" id="metadataEditor">
+            <!-- File Info Card -->
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl mb-6 p-6 transition-all duration-300">
+                <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div class="flex items-center gap-4">
+                        <div class="w-12 h-12 bg-gradient-to-br from-green-400 to-emerald-500 rounded-xl flex items-center justify-center shadow-md">
+                            <i class="fas fa-file-word text-white text-xl"></i>
+                        </div>
+                        <div>
+                            <h3 id="fileName" class="text-xl font-bold text-gray-800 dark:text-white flex items-center gap-2">
+                                <i class="fas fa-file-alt text-indigo-600 dark:text-indigo-400"></i>
+                                <span>Document</span>
+                            </h3>
+                            <p class="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-1 mt-1" id="fileStatus">
+                                <i class="fas fa-check-circle text-green-500"></i>Ready to edit
+                            </p>
+                            <div id="fileInfo" class="text-xs text-gray-400 dark:text-gray-500 mt-1"></div>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="showChangePreview()" 
+                                class="inline-flex items-center px-4 py-2 bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200 dark:hover:bg-purple-900/50 text-purple-700 dark:text-purple-300 font-medium rounded-lg transition-colors duration-200"
+                                title="Preview changes">
+                            <i class="fas fa-eye mr-2"></i>Preview
+                        </button>
+                        <button onclick="exportMetadata()" 
+                                class="inline-flex items-center px-4 py-2 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-medium rounded-lg transition-colors duration-200"
+                                title="Export metadata as JSON">
+                            <i class="fas fa-download mr-2"></i>Export
+                        </button>
+                        <button onclick="showTemplates()" 
+                                class="inline-flex items-center px-4 py-2 bg-yellow-100 dark:bg-yellow-900/30 hover:bg-yellow-200 dark:hover:bg-yellow-900/50 text-yellow-700 dark:text-yellow-300 font-medium rounded-lg transition-colors duration-200"
+                                title="Metadata templates">
+                            <i class="fas fa-layer-group mr-2"></i>Templates
+                        </button>
+                        <button onclick="resetForm()" 
+                                class="inline-flex items-center px-5 py-2.5 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 font-medium rounded-lg transition-colors duration-200">
+                            <i class="fas fa-undo mr-2"></i>Reset
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick Actions Toolbar -->
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl mb-6 p-4">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-sm font-semibold text-gray-700 dark:text-gray-300 mr-2">
+                        <i class="fas fa-bolt mr-1"></i>Quick Actions:
+                    </span>
+                    <button onclick="setCurrentDate('created')" 
+                            class="inline-flex items-center px-3 py-1.5 text-xs bg-indigo-100 dark:bg-indigo-900/30 hover:bg-indigo-200 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 rounded-lg transition-colors">
+                        <i class="fas fa-calendar-plus mr-1"></i>Set Created Date
+                    </button>
+                    <button onclick="setCurrentDate('modified')" 
+                            class="inline-flex items-center px-3 py-1.5 text-xs bg-indigo-100 dark:bg-indigo-900/30 hover:bg-indigo-200 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 rounded-lg transition-colors">
+                        <i class="fas fa-calendar-check mr-1"></i>Set Modified Date
+                    </button>
+                    <button onclick="fillFromFilename()" 
+                            class="inline-flex items-center px-3 py-1.5 text-xs bg-green-100 dark:bg-green-900/30 hover:bg-green-200 dark:hover:bg-green-900/50 text-green-700 dark:text-green-300 rounded-lg transition-colors">
+                        <i class="fas fa-magic mr-1"></i>Fill from Filename
+                    </button>
+                    <button onclick="clearAllFields()" 
+                            class="inline-flex items-center px-3 py-1.5 text-xs bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-900/50 text-red-700 dark:text-red-300 rounded-lg transition-colors">
+                        <i class="fas fa-eraser mr-1"></i>Clear All
+                    </button>
+                    <button onclick="showStatistics()" 
+                            class="inline-flex items-center px-3 py-1.5 text-xs bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200 dark:hover:bg-purple-900/50 text-purple-700 dark:text-purple-300 rounded-lg transition-colors">
+                        <i class="fas fa-chart-pie mr-1"></i>Statistics
+                    </button>
+                </div>
+            </div>
+
+            <!-- Search Bar -->
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl mb-6 p-4">
+                <div class="relative">
+                    <i class="fas fa-search absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+                    <input type="text" id="searchInput" placeholder="Search metadata fields..." 
+                           class="w-full pl-12 pr-4 py-3 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-200 dark:focus:ring-indigo-800 bg-white dark:bg-gray-700 text-gray-800 dark:text-white transition-all duration-200 outline-none"
+                           oninput="filterFields()">
+                    <button onclick="clearSearch()" id="clearSearchBtn" class="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hidden">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tabs -->
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl mb-6 overflow-hidden">
+                <div class="flex flex-wrap border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
+                    <button class="tab-btn flex-1 min-w-[150px] px-6 py-4 font-semibold text-gray-700 dark:text-gray-300 hover:bg-white dark:hover:bg-gray-800 transition-colors duration-200 border-b-2 border-transparent hover:border-indigo-300 dark:hover:border-indigo-600 active" 
+                            data-tab="core" onclick="switchTab('core', this)">
+                        <i class="fas fa-list-ul mr-2"></i>Core Properties
+                    </button>
+                    <button class="tab-btn flex-1 min-w-[150px] px-6 py-4 font-semibold text-gray-700 dark:text-gray-300 hover:bg-white dark:hover:bg-gray-800 transition-colors duration-200 border-b-2 border-transparent hover:border-indigo-300 dark:hover:border-indigo-600" 
+                            data-tab="app" onclick="switchTab('app', this)">
+                        <i class="fas fa-cog mr-2"></i>Application Data
+                    </button>
+                    <button class="tab-btn flex-1 min-w-[150px] px-6 py-4 font-semibold text-gray-700 dark:text-gray-300 hover:bg-white dark:hover:bg-gray-800 transition-colors duration-200 border-b-2 border-transparent hover:border-indigo-300 dark:hover:border-indigo-600" 
+                            data-tab="custom" onclick="switchTab('custom', this)">
+                        <i class="fas fa-tags mr-2"></i>Custom Properties
+                    </button>
+                </div>
+
+                <!-- Tab Content -->
+                <div class="p-6 md:p-8">
+                    <!-- Core Properties -->
+                    <div class="tab-pane active" id="coreTab">
+                        <div class="mb-4 flex items-center gap-2 text-gray-700 dark:text-gray-300">
+                            <i class="fas fa-info-circle text-indigo-600 dark:text-indigo-400"></i>
+                            <p class="text-sm">Edit basic document information like title, author, and keywords</p>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6" id="coreFields"></div>
+                    </div>
+
+                    <!-- App Properties -->
+                    <div class="tab-pane hidden" id="appTab">
+                        <div class="mb-4 flex items-center gap-2 text-gray-700 dark:text-gray-300">
+                            <i class="fas fa-chart-bar text-indigo-600 dark:text-indigo-400"></i>
+                            <p class="text-sm">Modify statistics including editing time, word count, and document metrics</p>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6" id="appFields"></div>
+                    </div>
+
+                    <!-- Custom Properties -->
+                    <div class="tab-pane hidden" id="customTab">
+                        <div class="mb-4 flex items-center gap-2 text-gray-700 dark:text-gray-300">
+                            <i class="fas fa-puzzle-piece text-indigo-600 dark:text-indigo-400"></i>
+                            <p class="text-sm">View and edit custom metadata properties defined in your document</p>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6" id="customFields"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Action Bar -->
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-6">
+                <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div class="flex items-center gap-3">
+                        <div id="statusIcon" class="text-lg">
+                            <i class="fas fa-circle text-gray-400"></i>
+                        </div>
+                        <div class="status-message text-gray-600 dark:text-gray-300 font-medium" id="statusMessage">
+                            <i class="fas fa-check mr-1"></i>Ready to save
+                        </div>
+                    </div>
+                    <div class="flex gap-3">
+                        <button onclick="resetForm()" 
+                                class="inline-flex items-center px-6 py-3 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 font-semibold rounded-lg transition-all duration-200 hover:shadow-md">
+                            <i class="fas fa-undo mr-2"></i>Reset
+                        </button>
+                        <button onclick="saveMetadata()" 
+                                class="inline-flex items-center px-8 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white font-semibold rounded-lg shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200 active:scale-95">
+                            <i class="fas fa-save mr-2"></i>Save Changes
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Download Section -->
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-12 text-center hidden fade-in" id="downloadSection">
+            <div class="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-br from-green-400 to-emerald-500 rounded-full mb-6 shadow-lg">
+                <i class="fas fa-check text-white text-3xl"></i>
+            </div>
+            <h2 class="text-3xl font-bold text-gray-800 dark:text-white mb-3">
+                <i class="fas fa-check-circle text-green-500 mr-2"></i>Successfully Processed!
+            </h2>
+            <p class="text-gray-600 dark:text-gray-300 mb-8 max-w-md mx-auto">
+                Your document metadata has been updated and is ready for download. The file will be automatically removed from our servers after you download it.
+            </p>
+            <button id="downloadBtn" onclick="downloadFile()" 
+                    class="inline-flex items-center px-10 py-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-bold text-lg rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 active:scale-95 mb-4">
+                <i class="fas fa-download mr-3"></i>Download Your Document
+            </button>
+            <div class="flex items-center justify-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                <i class="fas fa-shield-alt text-green-500"></i>
+                <span>Secure download • Auto-deleted after completion</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Change Preview Modal -->
+    <div id="changePreviewModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8 max-w-4xl w-full max-h-[90vh] overflow-y-auto fade-in">
+            <div class="flex items-center justify-between mb-6">
+                <h3 class="text-2xl font-bold text-gray-800 dark:text-white">
+                    <i class="fas fa-eye mr-2 text-indigo-600"></i>Change Preview
+                </h3>
+                <button onclick="closeChangePreview()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+            <div id="changePreviewContent" class="space-y-4"></div>
+        </div>
+    </div>
+
+    <!-- Templates Modal -->
+    <div id="templatesModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8 max-w-2xl w-full fade-in">
+            <div class="flex items-center justify-between mb-6">
+                <h3 class="text-2xl font-bold text-gray-800 dark:text-white">
+                    <i class="fas fa-layer-group mr-2 text-indigo-600"></i>Metadata Templates
+                </h3>
+                <button onclick="closeTemplates()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+            <div class="space-y-4">
+                <div class="flex gap-2">
+                    <input type="text" id="templateName" placeholder="Template name..." 
+                           class="flex-1 px-4 py-2 border-2 border-gray-300 dark:border-gray-700 rounded-lg focus:border-indigo-500 dark:focus:border-indigo-400 bg-white dark:bg-gray-700 text-gray-800 dark:text-white">
+                    <button onclick="saveTemplate()" 
+                            class="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors">
+                        <i class="fas fa-save mr-2"></i>Save Current
+                    </button>
+                </div>
+                <div id="templatesList" class="space-y-2 max-h-96 overflow-y-auto"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Statistics Modal -->
+    <div id="statisticsModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8 max-w-2xl w-full fade-in">
+            <div class="flex items-center justify-between mb-6">
+                <h3 class="text-2xl font-bold text-gray-800 dark:text-white">
+                    <i class="fas fa-chart-pie mr-2 text-indigo-600"></i>Metadata Statistics
+                </h3>
+                <button onclick="closeStatistics()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+            <div id="statisticsContent" class="space-y-4"></div>
+        </div>
+    </div>
+
+    <!-- Keyboard Shortcuts Modal -->
+    <div id="shortcutsModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden items-center justify-center">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8 max-w-md mx-4 fade-in">
+            <div class="flex items-center justify-between mb-6">
+                <h3 class="text-2xl font-bold text-gray-800 dark:text-white">
+                    <i class="fas fa-keyboard mr-2 text-indigo-600"></i>Keyboard Shortcuts
+                </h3>
+                <button onclick="toggleShortcuts()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+            <div class="space-y-3 text-gray-700 dark:text-gray-300">
+                <div class="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <span><i class="fas fa-upload mr-2"></i>Upload File</span>
+                    <kbd class="px-3 py-1 bg-white dark:bg-gray-600 rounded shadow">Ctrl+O</kbd>
+                </div>
+                <div class="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <span><i class="fas fa-save mr-2"></i>Save Changes</span>
+                    <kbd class="px-3 py-1 bg-white dark:bg-gray-600 rounded shadow">Ctrl+S</kbd>
+                </div>
+                <div class="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <span><i class="fas fa-undo mr-2"></i>Reset Form</span>
+                    <kbd class="px-3 py-1 bg-white dark:bg-gray-600 rounded shadow">Esc</kbd>
+                </div>
+                <div class="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <span><i class="fas fa-search mr-2"></i>Focus Search</span>
+                    <kbd class="px-3 py-1 bg-white dark:bg-gray-600 rounded shadow">Ctrl+F</kbd>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
