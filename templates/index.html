@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Word Document Metadata Editor | Edit .docx Properties</title>
+    <title>MetaForge - Word Document Metadata Editor</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -85,7 +85,7 @@
         <header class="text-center text-white mb-8 fade-in">
             <div class="inline-flex items-center justify-center mb-4 bg-white/20 backdrop-blur-sm rounded-full px-6 py-3 shadow-lg">
                 <i class="fas fa-file-word text-3xl mr-3"></i>
-                <h1 class="text-4xl md:text-5xl font-bold drop-shadow-lg">Word Metadata Editor</h1>
+                <h1 class="text-4xl md:text-5xl font-bold drop-shadow-lg">MetaForge</h1>
             </div>
             <p class="text-lg md:text-xl text-white/90 font-light">
                 <i class="fas fa-edit mr-2"></i>Edit document properties, editing time, and metadata with ease
@@ -162,6 +162,21 @@
                                 class="inline-flex items-center px-4 py-2 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-medium rounded-lg transition-colors duration-200"
                                 title="Export metadata as JSON">
                             <i class="fas fa-download mr-2"></i>Export
+                        </button>
+                        <button onclick="importMetadata()" 
+                                class="inline-flex items-center px-4 py-2 bg-green-100 dark:bg-green-900/30 hover:bg-green-200 dark:hover:bg-green-900/50 text-green-700 dark:text-green-300 font-medium rounded-lg transition-colors duration-200"
+                                title="Import metadata from JSON">
+                            <i class="fas fa-upload mr-2"></i>Import
+                        </button>
+                        <button onclick="showBulkOperations()" 
+                                class="inline-flex items-center px-4 py-2 bg-orange-100 dark:bg-orange-900/30 hover:bg-orange-200 dark:hover:bg-orange-900/50 text-orange-700 dark:text-orange-300 font-medium rounded-lg transition-colors duration-200"
+                                title="Bulk operations">
+                            <i class="fas fa-tasks mr-2"></i>Bulk Ops
+                        </button>
+                        <button onclick="showExportOptions()" 
+                                class="inline-flex items-center px-4 py-2 bg-teal-100 dark:bg-teal-900/30 hover:bg-teal-200 dark:hover:bg-teal-900/50 text-teal-700 dark:text-teal-300 font-medium rounded-lg transition-colors duration-200"
+                                title="Export options">
+                            <i class="fas fa-file-export mr-2"></i>Export
                         </button>
                         <button onclick="showTemplates()" 
                                 class="inline-flex items-center px-4 py-2 bg-yellow-100 dark:bg-yellow-900/30 hover:bg-yellow-200 dark:hover:bg-yellow-900/50 text-yellow-700 dark:text-yellow-300 font-medium rounded-lg transition-colors duration-200"
@@ -278,6 +293,16 @@
                         </div>
                     </div>
                     <div class="flex gap-3">
+                        <button onclick="undo()" 
+                                class="inline-flex items-center px-4 py-3 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 font-semibold rounded-lg transition-all duration-200 hover:shadow-md"
+                                title="Undo (Ctrl+Z)">
+                            <i class="fas fa-undo mr-2"></i>Undo
+                        </button>
+                        <button onclick="redo()" 
+                                class="inline-flex items-center px-4 py-3 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 font-semibold rounded-lg transition-all duration-200 hover:shadow-md"
+                                title="Redo (Ctrl+Y)">
+                            <i class="fas fa-redo mr-2"></i>Redo
+                        </button>
                         <button onclick="resetForm()" 
                                 class="inline-flex items-center px-6 py-3 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 font-semibold rounded-lg transition-all duration-200 hover:shadow-md">
                             <i class="fas fa-undo mr-2"></i>Reset
@@ -368,6 +393,98 @@
         </div>
     </div>
 
+    <!-- Bulk Operations Modal -->
+    <div id="bulkOperationsModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8 max-w-2xl w-full fade-in">
+            <div class="flex items-center justify-between mb-6">
+                <h3 class="text-2xl font-bold text-gray-800 dark:text-white">
+                    <i class="fas fa-tasks mr-2 text-indigo-600"></i>Bulk Operations
+                </h3>
+                <button onclick="closeBulkOperations()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+            <div class="space-y-6">
+                <!-- Search & Replace -->
+                <div class="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <h4 class="font-semibold text-gray-800 dark:text-white mb-3">
+                        <i class="fas fa-search-replace mr-2 text-indigo-600"></i>Search & Replace
+                    </h4>
+                    <div class="space-y-3">
+                        <input type="text" id="bulkSearch" placeholder="Search for..." 
+                               class="w-full px-4 py-2 border-2 border-gray-300 dark:border-gray-600 rounded-lg focus:border-indigo-500 dark:focus:border-indigo-400 bg-white dark:bg-gray-600 text-gray-800 dark:text-white">
+                        <input type="text" id="bulkReplace" placeholder="Replace with..." 
+                               class="w-full px-4 py-2 border-2 border-gray-300 dark:border-gray-600 rounded-lg focus:border-indigo-500 dark:focus:border-indigo-400 bg-white dark:bg-gray-600 text-gray-800 dark:text-white">
+                        <div class="flex gap-2">
+                            <label class="flex items-center text-sm text-gray-700 dark:text-gray-300">
+                                <input type="checkbox" id="bulkCore" checked class="mr-2"> Core
+                            </label>
+                            <label class="flex items-center text-sm text-gray-700 dark:text-gray-300">
+                                <input type="checkbox" id="bulkApp" checked class="mr-2"> App
+                            </label>
+                            <label class="flex items-center text-sm text-gray-700 dark:text-gray-300">
+                                <input type="checkbox" id="bulkCustom" checked class="mr-2"> Custom
+                            </label>
+                        </div>
+                        <button onclick="performSearchReplace()" 
+                                class="w-full px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors">
+                            <i class="fas fa-exchange-alt mr-2"></i>Replace All
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Fill Empty Fields -->
+                <div class="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <h4 class="font-semibold text-gray-800 dark:text-white mb-3">
+                        <i class="fas fa-fill mr-2 text-indigo-600"></i>Fill Empty Fields
+                    </h4>
+                    <div class="space-y-3">
+                        <select id="bulkField" class="w-full px-4 py-2 border-2 border-gray-300 dark:border-gray-600 rounded-lg focus:border-indigo-500 dark:focus:border-indigo-400 bg-white dark:bg-gray-600 text-gray-800 dark:text-white">
+                            <option value="">Select field...</option>
+                            <option value="creator">Creator</option>
+                            <option value="company">Company</option>
+                            <option value="category">Category</option>
+                        </select>
+                        <input type="text" id="bulkFillValue" placeholder="Value to fill..." 
+                               class="w-full px-4 py-2 border-2 border-gray-300 dark:border-gray-600 rounded-lg focus:border-indigo-500 dark:focus:border-indigo-400 bg-white dark:bg-gray-600 text-gray-800 dark:text-white">
+                        <button onclick="performFillEmpty()" 
+                                class="w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors">
+                            <i class="fas fa-fill-drip mr-2"></i>Fill All Empty
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Export Options Modal -->
+    <div id="exportOptionsModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8 max-w-md w-full fade-in">
+            <div class="flex items-center justify-between mb-6">
+                <h3 class="text-2xl font-bold text-gray-800 dark:text-white">
+                    <i class="fas fa-file-export mr-2 text-indigo-600"></i>Export Options
+                </h3>
+                <button onclick="closeExportOptions()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+            <div class="space-y-4">
+                <button onclick="exportToCSV()" 
+                        class="w-full px-6 py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors flex items-center justify-center">
+                    <i class="fas fa-file-csv mr-3 text-xl"></i>Export to CSV
+                </button>
+                <button onclick="exportToXML()" 
+                        class="w-full px-6 py-4 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors flex items-center justify-center">
+                    <i class="fas fa-file-code mr-3 text-xl"></i>Export to XML
+                </button>
+                <button onclick="exportMetadata(); closeExportOptions();" 
+                        class="w-full px-6 py-4 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors flex items-center justify-center">
+                    <i class="fas fa-file-code mr-3 text-xl"></i>Export to JSON
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Keyboard Shortcuts Modal -->
     <div id="shortcutsModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden items-center justify-center">
         <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8 max-w-md mx-4 fade-in">
@@ -395,6 +512,14 @@
                 <div class="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg">
                     <span><i class="fas fa-search mr-2"></i>Focus Search</span>
                     <kbd class="px-3 py-1 bg-white dark:bg-gray-600 rounded shadow">Ctrl+F</kbd>
+                </div>
+                <div class="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <span><i class="fas fa-undo mr-2"></i>Undo</span>
+                    <kbd class="px-3 py-1 bg-white dark:bg-gray-600 rounded shadow">Ctrl+Z</kbd>
+                </div>
+                <div class="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <span><i class="fas fa-redo mr-2"></i>Redo</span>
+                    <kbd class="px-3 py-1 bg-white dark:bg-gray-600 rounded shadow">Ctrl+Y</kbd>
                 </div>
             </div>
         </div>

@@ -2,6 +2,10 @@ let currentSessionId = null;
 let currentMetadata = null;
 let originalMetadata = null;
 let isDarkMode = localStorage.getItem('darkMode') === 'true';
+let historyStack = [];
+let historyIndex = -1;
+let autoSaveInterval = null;
+let lastSaveTime = null;
 
 // Initialize dark mode
 if (isDarkMode) {
@@ -90,6 +94,18 @@ document.addEventListener('keydown', (e) => {
             const searchInput = document.getElementById('searchInput');
             if (searchInput) {
                 searchInput.focus();
+            }
+        } else if (e.key === 'z' && !e.shiftKey) {
+            // Allow undo even when typing in input fields
+            if (metadataEditor && !metadataEditor.classList.contains('hidden')) {
+                e.preventDefault();
+                undo();
+            }
+        } else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) {
+            // Allow redo even when typing in input fields
+            if (metadataEditor && !metadataEditor.classList.contains('hidden')) {
+                e.preventDefault();
+                redo();
             }
         }
     } else if (e.key === 'Escape') {
@@ -190,6 +206,78 @@ function exportMetadata() {
     showToast('Metadata exported successfully!', 'success');
 }
 
+// Import metadata from JSON
+function importMetadata() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        
+        try {
+            const text = await file.text();
+            const data = JSON.parse(text);
+            
+            // Validate structure
+            if (!data || typeof data !== 'object') {
+                throw new Error('Invalid JSON format');
+            }
+            
+            // Ensure all required keys exist
+            const metadata = {
+                core: data.core || {},
+                app: data.app || {},
+                custom: data.custom || {}
+            };
+            
+            // Load metadata into form
+            if (metadata.core) {
+                Object.keys(metadata.core).forEach(key => {
+                    const input = document.getElementById(`core_${key}`);
+                    if (input) {
+                        input.value = metadata.core[key] || '';
+                        input.dispatchEvent(new Event('input'));
+                    }
+                });
+            }
+            
+            if (metadata.app) {
+                Object.keys(metadata.app).forEach(key => {
+                    const input = document.getElementById(`app_${key}`);
+                    if (input) {
+                        input.value = metadata.app[key] || '';
+                        input.dispatchEvent(new Event('input'));
+                    }
+                });
+            }
+            
+            if (metadata.custom) {
+                // For custom properties, we need to add them if they don't exist
+                Object.keys(metadata.custom).forEach(key => {
+                    let input = document.getElementById(`custom_${key}`);
+                    if (!input) {
+                        // Add custom field if it doesn't exist
+                        const customFields = document.getElementById('customFields');
+                        const div = createField(key, key, metadata.custom[key], 'custom', 'fa-tag');
+                        customFields.appendChild(div);
+                    } else {
+                        input.value = metadata.custom[key] || '';
+                        input.dispatchEvent(new Event('input'));
+                    }
+                });
+            }
+            
+            showToast('Metadata imported successfully!', 'success');
+            showStatus('Metadata imported from JSON file', 'success');
+        } catch (error) {
+            showToast(`Import error: ${error.message}`, 'error');
+            console.error('Import error:', error);
+        }
+    };
+    input.click();
+}
+
 // Drag and drop
 uploadArea.addEventListener('dragover', (e) => {
     e.preventDefault();
@@ -221,16 +309,16 @@ function displayMetadata(metadata) {
     coreFields.innerHTML = '';
     
     const coreFieldsList = [
-        { key: 'title', label: 'Document Title', icon: 'fa-heading' },
-        { key: 'subject', label: 'Subject', icon: 'fa-bookmark' },
-        { key: 'creator', label: 'Author / Creator', icon: 'fa-user' },
-        { key: 'keywords', label: 'Keywords', icon: 'fa-tags' },
-        { key: 'description', label: 'Description', icon: 'fa-align-left' },
-        { key: 'lastModifiedBy', label: 'Last Modified By', icon: 'fa-user-edit' },
-        { key: 'revision', label: 'Revision Number', icon: 'fa-code-branch' },
-        { key: 'category', label: 'Category', icon: 'fa-folder' },
-        { key: 'created', label: 'Created Date', icon: 'fa-calendar-plus' },
-        { key: 'modified', label: 'Modified Date', icon: 'fa-calendar-check' }
+        { key: 'title', label: 'Document Title', icon: 'fa-heading', help: 'The title of the document' },
+        { key: 'subject', label: 'Subject', icon: 'fa-bookmark', help: 'Brief description of the document subject' },
+        { key: 'creator', label: 'Author / Creator', icon: 'fa-user', help: 'Name of the person who created the document' },
+        { key: 'keywords', label: 'Keywords', icon: 'fa-tags', help: 'Comma-separated keywords for searching' },
+        { key: 'description', label: 'Description', icon: 'fa-align-left', help: 'Detailed description or abstract of the document' },
+        { key: 'lastModifiedBy', label: 'Last Modified By', icon: 'fa-user-edit', help: 'Name of the person who last modified the document' },
+        { key: 'revision', label: 'Revision Number', icon: 'fa-code-branch', help: 'Document revision or version number' },
+        { key: 'category', label: 'Category', icon: 'fa-folder', help: 'Document category or classification' },
+        { key: 'created', label: 'Created Date', icon: 'fa-calendar-plus', help: 'Date and time when the document was created (format: MM/DD/YYYY HH:MM AM/PM)' },
+        { key: 'modified', label: 'Modified Date', icon: 'fa-calendar-check', help: 'Date and time when the document was last modified (format: MM/DD/YYYY HH:MM AM/PM)' }
     ];
 
     coreFieldsList.forEach(field => {
@@ -243,22 +331,50 @@ function displayMetadata(metadata) {
     appFields.innerHTML = '';
     
     const appFieldsList = [
-        { key: 'Application', label: 'Application Name', icon: 'fa-desktop' },
-        { key: 'AppVersion', label: 'Application Version', icon: 'fa-code' },
-        { key: 'TotalTime', label: 'Total Editing Time (minutes)', icon: 'fa-clock', help: 'Enter time in minutes (e.g., 55 for 55 minutes)', validate: (v) => !isNaN(v) || v === '' },
-        { key: 'Words', label: 'Word Count', icon: 'fa-font', validate: (v) => !isNaN(v) || v === '' },
-        { key: 'Characters', label: 'Character Count', icon: 'fa-text-width', validate: (v) => !isNaN(v) || v === '' },
-        { key: 'CharactersWithSpaces', label: 'Characters (with spaces)', icon: 'fa-text-height', validate: (v) => !isNaN(v) || v === '' },
-        { key: 'Paragraphs', label: 'Paragraph Count', icon: 'fa-paragraph', validate: (v) => !isNaN(v) || v === '' },
-        { key: 'Lines', label: 'Line Count', icon: 'fa-grip-lines', validate: (v) => !isNaN(v) || v === '' },
-        { key: 'Pages', label: 'Page Count', icon: 'fa-file-alt', validate: (v) => !isNaN(v) || v === '' },
-        { key: 'Company', label: 'Company Name', icon: 'fa-building' },
-        { key: 'Manager', label: 'Manager Name', icon: 'fa-user-tie' },
-        { key: 'HyperlinksChanged', label: 'Hyperlinks Changed', icon: 'fa-link' },
-        { key: 'LinksUpToDate', label: 'Links Up To Date', icon: 'fa-sync' },
-        { key: 'ScaleCrop', label: 'Scale Crop', icon: 'fa-crop' },
-        { key: 'SharedDoc', label: 'Shared Document', icon: 'fa-share-alt' },
-        { key: 'DocSecurity', label: 'Document Security', icon: 'fa-lock' }
+        { key: 'Application', label: 'Application Name', icon: 'fa-desktop', help: 'Name of the application that created the document' },
+        { key: 'AppVersion', label: 'Application Version', icon: 'fa-code', help: 'Version of the application used' },
+        { key: 'TotalTime', label: 'Total Editing Time (minutes)', icon: 'fa-clock', help: 'Total time spent editing in minutes (e.g., 55 for 55 minutes)', validate: (v) => {
+            if (!v) return true;
+            const num = parseInt(v);
+            return !isNaN(num) && num >= 0 && num <= 999999;
+        }},
+        { key: 'Words', label: 'Word Count', icon: 'fa-font', help: 'Total number of words in the document', validate: (v) => {
+            if (!v) return true;
+            const num = parseInt(v);
+            return !isNaN(num) && num >= 0 && num <= 10000000;
+        }},
+        { key: 'Characters', label: 'Character Count', icon: 'fa-text-width', help: 'Total number of characters (excluding spaces)', validate: (v) => {
+            if (!v) return true;
+            const num = parseInt(v);
+            return !isNaN(num) && num >= 0 && num <= 10000000;
+        }},
+        { key: 'CharactersWithSpaces', label: 'Characters (with spaces)', icon: 'fa-text-height', help: 'Total number of characters including spaces', validate: (v) => {
+            if (!v) return true;
+            const num = parseInt(v);
+            return !isNaN(num) && num >= 0 && num <= 10000000;
+        }},
+        { key: 'Paragraphs', label: 'Paragraph Count', icon: 'fa-paragraph', help: 'Total number of paragraphs', validate: (v) => {
+            if (!v) return true;
+            const num = parseInt(v);
+            return !isNaN(num) && num >= 0;
+        }},
+        { key: 'Lines', label: 'Line Count', icon: 'fa-grip-lines', help: 'Total number of lines', validate: (v) => {
+            if (!v) return true;
+            const num = parseInt(v);
+            return !isNaN(num) && num >= 0;
+        }},
+        { key: 'Pages', label: 'Page Count', icon: 'fa-file-alt', help: 'Total number of pages', validate: (v) => {
+            if (!v) return true;
+            const num = parseInt(v);
+            return !isNaN(num) && num >= 0;
+        }},
+        { key: 'Company', label: 'Company Name', icon: 'fa-building', help: 'Company name associated with the document' },
+        { key: 'Manager', label: 'Manager Name', icon: 'fa-user-tie', help: 'Name of the manager or supervisor' },
+        { key: 'HyperlinksChanged', label: 'Hyperlinks Changed', icon: 'fa-link', help: 'Indicates if hyperlinks have been changed' },
+        { key: 'LinksUpToDate', label: 'Links Up To Date', icon: 'fa-sync', help: 'Indicates if links are up to date' },
+        { key: 'ScaleCrop', label: 'Scale Crop', icon: 'fa-crop', help: 'Scale crop setting' },
+        { key: 'SharedDoc', label: 'Shared Document', icon: 'fa-share-alt', help: 'Indicates if document is shared' },
+        { key: 'DocSecurity', label: 'Document Security', icon: 'fa-lock', help: 'Document security level or password protection status' }
     ];
 
     appFieldsList.forEach(field => {
@@ -290,10 +406,24 @@ function createField(key, label, value, category = 'core', icon = 'fa-edit', hel
     const div = document.createElement('div');
     div.className = 'space-y-2';
     
+    const labelContainer = document.createElement('div');
+    labelContainer.className = 'flex items-center justify-between gap-2';
+    
     const labelEl = document.createElement('label');
     labelEl.className = 'block text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2';
     labelEl.innerHTML = `<i class="fas ${icon} text-indigo-600 dark:text-indigo-400"></i><span>${label}</span>`;
     labelEl.setAttribute('for', `${category}_${key}`);
+    
+    // Add help icon if help text exists
+    if (helpText) {
+        const helpIcon = document.createElement('i');
+        helpIcon.className = 'fas fa-question-circle text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-help text-xs';
+        helpIcon.title = helpText;
+        labelContainer.appendChild(labelEl);
+        labelContainer.appendChild(helpIcon);
+    } else {
+        labelContainer.appendChild(labelEl);
+    }
     
     const input = document.createElement('input');
     input.type = 'text';
@@ -321,11 +451,34 @@ function createField(key, label, value, category = 'core', icon = 'fa-edit', hel
                 input.classList.remove('border-red-500');
             }
         });
+        
+        // Real-time validation for numeric fields
+        input.addEventListener('input', () => {
+            if (input.value && !validator(input.value)) {
+                input.classList.add('border-yellow-500');
+            } else {
+                input.classList.remove('border-yellow-500', 'border-red-500');
+            }
+        });
+    }
+    
+    // Field dependencies
+    if (key === 'creator' && category === 'core') {
+        input.addEventListener('blur', () => {
+            const lastModifiedInput = document.getElementById('core_lastModifiedBy');
+            if (lastModifiedInput && !lastModifiedInput.value && input.value) {
+                lastModifiedInput.value = input.value;
+                lastModifiedInput.dispatchEvent(new Event('input'));
+            }
+        });
     }
     
     input.addEventListener('input', () => {
         showStatus('Changes detected - remember to save your modifications!', 'warning');
         input.classList.remove('border-red-500');
+        saveToHistory();
+        // Trigger auto-save
+        debounceAutoSave();
     });
     
     input.addEventListener('focus', () => {
@@ -336,10 +489,11 @@ function createField(key, label, value, category = 'core', icon = 'fa-edit', hel
         input.classList.remove('shadow-md', 'scale-[1.02]');
     });
     
-    div.appendChild(labelEl);
+    div.appendChild(labelContainer);
     div.appendChild(input);
     
-    if (helpText) {
+    if (helpText && helpText.length > 50) {
+        // Show full help text below for longer descriptions
         const help = document.createElement('p');
         help.className = 'text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1';
         help.innerHTML = `<i class="fas fa-info-circle"></i> ${helpText}`;
@@ -417,6 +571,12 @@ async function saveMetadata() {
             downloadSection.classList.remove('hidden');
             document.getElementById('downloadBtn').dataset.sessionId = currentSessionId;
         } else {
+            // Handle validation errors
+            if (data.details && Array.isArray(data.details)) {
+                const errorMsg = 'Validation errors:\n' + data.details.join('\n');
+                showToast(errorMsg, 'error', 5000);
+                throw new Error(errorMsg);
+            }
             throw new Error(data.error || 'Save failed');
         }
     } catch (error) {
@@ -452,6 +612,9 @@ function resetApp() {
     currentMetadata = null;
     originalMetadata = null;
     
+    // Stop auto-save
+    stopAutoSave();
+    
     uploadCard.classList.remove('hidden');
     metadataEditor.classList.add('hidden');
     downloadSection.classList.add('hidden');
@@ -460,6 +623,27 @@ function resetApp() {
     fileInput.value = '';
     clearSearch();
     showStatus('Ready to upload a new document.', 'info');
+}
+
+function startAutoSave() {
+    stopAutoSave();
+    // Auto-save every 30 seconds as backup
+    autoSaveInterval = setInterval(() => {
+        if (currentSessionId) {
+            autoSaveDraft();
+        }
+    }, 30000);
+}
+
+function stopAutoSave() {
+    if (autoSaveInterval) {
+        clearInterval(autoSaveInterval);
+        autoSaveInterval = null;
+    }
+    if (autoSaveTimeout) {
+        clearTimeout(autoSaveTimeout);
+        autoSaveTimeout = null;
+    }
 }
 
 function showStatus(message, type = 'info') {
@@ -786,14 +970,138 @@ function getCurrentMetadata() {
     return metadata;
 }
 
+// History management for undo/redo
+function saveToHistory() {
+    const current = getCurrentMetadata();
+    const historyStr = JSON.stringify(current);
+    
+    // Don't save if it's the same as the last entry
+    if (historyStack.length > 0 && historyStack[historyIndex] === historyStr) {
+        return;
+    }
+    
+    // Remove any future history if we're not at the end
+    if (historyIndex < historyStack.length - 1) {
+        historyStack = historyStack.slice(0, historyIndex + 1);
+    }
+    
+    historyStack.push(historyStr);
+    historyIndex = historyStack.length - 1;
+    
+    // Limit history size
+    if (historyStack.length > 50) {
+        historyStack.shift();
+        historyIndex--;
+    }
+}
+
+function undo() {
+    if (historyIndex > 0) {
+        historyIndex--;
+        const metadata = JSON.parse(historyStack[historyIndex]);
+        displayMetadata(metadata);
+        showToast('Undone', 'info', 1500);
+    } else {
+        showToast('Nothing to undo', 'warning', 1500);
+    }
+}
+
+function redo() {
+    if (historyIndex < historyStack.length - 1) {
+        historyIndex++;
+        const metadata = JSON.parse(historyStack[historyIndex]);
+        displayMetadata(metadata);
+        showToast('Redone', 'info', 1500);
+    } else {
+        showToast('Nothing to redo', 'warning', 1500);
+    }
+}
+
+// Undo/redo keyboard shortcuts are handled in the main keydown listener above
+
+// Auto-save functionality
+let autoSaveTimeout = null;
+function debounceAutoSave() {
+    if (autoSaveTimeout) {
+        clearTimeout(autoSaveTimeout);
+    }
+    autoSaveTimeout = setTimeout(() => {
+        autoSaveDraft();
+    }, 2000); // Auto-save after 2 seconds of inactivity
+}
+
+async function autoSaveDraft() {
+    if (!currentSessionId) return;
+    
+    const metadata = getCurrentMetadata();
+    
+    try {
+        const response = await fetch('/draft', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                session_id: currentSessionId,
+                metadata: metadata
+            })
+        });
+        
+        if (response.ok) {
+            lastSaveTime = new Date();
+            updateAutoSaveIndicator(true);
+        }
+    } catch (error) {
+        console.error('Auto-save failed:', error);
+        updateAutoSaveIndicator(false);
+    }
+}
+
+function updateAutoSaveIndicator(success) {
+    const statusEl = document.getElementById('statusMessage');
+    if (statusEl && lastSaveTime) {
+        const timeStr = lastSaveTime.toLocaleTimeString();
+        if (success) {
+            statusEl.innerHTML = `<i class="fas fa-save text-green-500 mr-1"></i>Auto-saved at ${timeStr}`;
+        } else {
+            statusEl.innerHTML = `<i class="fas fa-exclamation-triangle text-yellow-500 mr-1"></i>Auto-save failed`;
+        }
+    }
+}
+
+async function loadDraft() {
+    if (!currentSessionId) return null;
+    
+    try {
+        const response = await fetch(`/draft/${currentSessionId}`);
+        const data = await response.json();
+        
+        if (data.success && data.draft) {
+            return data.draft.metadata;
+        }
+    } catch (error) {
+        console.error('Failed to load draft:', error);
+    }
+    
+    return null;
+}
+
 // Update file info display
 function updateFileInfo(file) {
     const fileInfo = document.getElementById('fileInfo');
     if (file && fileInfo) {
-        const size = (file.size / 1024 / 1024).toFixed(2);
+        const size = formatFileSize(file.size);
         const date = new Date(file.lastModified).toLocaleDateString();
-        fileInfo.innerHTML = `<i class="fas fa-info-circle mr-1"></i>${size} MB • Modified: ${date}`;
+        fileInfo.innerHTML = `<i class="fas fa-info-circle mr-1"></i>${size} • Modified: ${date}`;
     }
+}
+
+function formatFileSize(bytes) {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
 }
 
 // Update handleFile to store filename and show file info
@@ -822,13 +1130,45 @@ async function handleFile(file) {
     const formData = new FormData();
     formData.append('file', file);
 
+    // Show upload progress
+    const xhr = new XMLHttpRequest();
+    let responseData = null;
+    
+    xhr.upload.addEventListener('progress', (e) => {
+        if (e.lengthComputable) {
+            const percentComplete = (e.loaded / e.total) * 100;
+            const progressText = uploadProgress.querySelector('p');
+            if (progressText) {
+                progressText.innerHTML = `<i class="fas fa-cog fa-spin mr-2"></i>Uploading... ${Math.round(percentComplete)}%`;
+            }
+        }
+    });
+
     try {
-        const response = await fetch('/upload', {
-            method: 'POST',
-            body: formData
+        const response = await new Promise((resolve, reject) => {
+            xhr.onload = () => {
+                if (xhr.status === 200) {
+                    try {
+                        responseData = JSON.parse(xhr.responseText);
+                        resolve({ ok: true, json: () => Promise.resolve(responseData) });
+                    } catch (e) {
+                        reject(new Error('Invalid response from server'));
+                    }
+                } else {
+                    try {
+                        const errorData = JSON.parse(xhr.responseText);
+                        reject(new Error(errorData.error || 'Upload failed'));
+                    } catch (e) {
+                        reject(new Error(`Upload failed with status ${xhr.status}`));
+                    }
+                }
+            };
+            xhr.onerror = () => reject(new Error('Network error'));
+            xhr.open('POST', '/upload');
+            xhr.send(formData);
         });
 
-        const data = await response.json();
+        const data = responseData || await response.json();
 
         if (data.success) {
             currentSessionId = data.session_id;
@@ -838,12 +1178,30 @@ async function handleFile(file) {
             document.getElementById('fileName').innerHTML = `<i class="fas fa-file-word text-indigo-600 dark:text-indigo-400"></i><span>${data.filename}</span>`;
             document.getElementById('fileStatus').innerHTML = '<i class="fas fa-check-circle text-green-500"></i> Ready to edit';
             
-            displayMetadata(data.metadata);
+            // Check for draft
+            const draft = await loadDraft();
+            if (draft) {
+                if (confirm('A draft was found. Would you like to restore it?')) {
+                    displayMetadata(draft);
+                    showToast('Draft restored', 'success');
+                } else {
+                    displayMetadata(data.metadata);
+                }
+            } else {
+                displayMetadata(data.metadata);
+            }
+            
+            // Initialize history
+            historyStack = [JSON.stringify(getCurrentMetadata())];
+            historyIndex = 0;
             
             uploadCard.classList.add('hidden');
             metadataEditor.classList.remove('hidden');
             showToast('File loaded successfully!', 'success');
             showStatus('File loaded successfully! You can now edit the metadata.', 'success');
+            
+            // Start auto-save
+            startAutoSave();
         } else {
             throw new Error(data.error || 'Upload failed');
         }
@@ -854,6 +1212,152 @@ async function handleFile(file) {
         uploadProgress.classList.add('hidden');
     }
 }
+
+// Bulk Operations
+function showBulkOperations() {
+    document.getElementById('bulkOperationsModal').classList.remove('hidden');
+    document.getElementById('bulkOperationsModal').classList.add('flex');
+}
+
+function closeBulkOperations() {
+    document.getElementById('bulkOperationsModal').classList.add('hidden');
+    document.getElementById('bulkOperationsModal').classList.remove('flex');
+}
+
+async function performSearchReplace() {
+    const search = document.getElementById('bulkSearch').value;
+    const replace = document.getElementById('bulkReplace').value;
+    
+    if (!search) {
+        showToast('Please enter a search term', 'warning');
+        return;
+    }
+    
+    const categories = [];
+    if (document.getElementById('bulkCore').checked) categories.push('core');
+    if (document.getElementById('bulkApp').checked) categories.push('app');
+    if (document.getElementById('bulkCustom').checked) categories.push('custom');
+    
+    if (categories.length === 0) {
+        showToast('Please select at least one category', 'warning');
+        return;
+    }
+    
+    let replacedCount = 0;
+    
+    categories.forEach(category => {
+        document.querySelectorAll(`input[data-category="${category}"]`).forEach(input => {
+            if (input.value.includes(search)) {
+                input.value = input.value.replace(new RegExp(search, 'g'), replace);
+                input.dispatchEvent(new Event('input'));
+                replacedCount++;
+            }
+        });
+    });
+    
+    showToast(`Replaced ${replacedCount} occurrence(s)`, 'success');
+    closeBulkOperations();
+}
+
+function performFillEmpty() {
+    const field = document.getElementById('bulkField').value;
+    const value = document.getElementById('bulkFillValue').value;
+    
+    if (!field || !value) {
+        showToast('Please select a field and enter a value', 'warning');
+        return;
+    }
+    
+    let filledCount = 0;
+    
+    // Find all inputs for the selected field
+    const inputs = document.querySelectorAll(`input[data-key="${field}"], input[id*="${field}"]`);
+    inputs.forEach(input => {
+        if (!input.value.trim()) {
+            input.value = value;
+            input.dispatchEvent(new Event('input'));
+            filledCount++;
+        }
+    });
+    
+    showToast(`Filled ${filledCount} empty field(s)`, 'success');
+    closeBulkOperations();
+}
+
+// Export Options
+function showExportOptions() {
+    document.getElementById('exportOptionsModal').classList.remove('hidden');
+    document.getElementById('exportOptionsModal').classList.add('flex');
+}
+
+function closeExportOptions() {
+    document.getElementById('exportOptionsModal').classList.add('hidden');
+    document.getElementById('exportOptionsModal').classList.remove('flex');
+}
+
+function exportToCSV() {
+    if (!currentSessionId) {
+        showToast('No file loaded', 'warning');
+        return;
+    }
+    
+    window.location.href = `/export/csv/${currentSessionId}`;
+    showToast('CSV export started', 'info');
+    closeExportOptions();
+}
+
+function exportToXML() {
+    if (!currentSessionId) {
+        showToast('No file loaded', 'warning');
+        return;
+    }
+    
+    window.location.href = `/export/xml/${currentSessionId}`;
+    showToast('XML export started', 'info');
+    closeExportOptions();
+}
+
+// Field Grouping - Add collapsible sections
+function toggleFieldGroup(groupId) {
+    const group = document.getElementById(groupId);
+    const icon = document.querySelector(`[data-group="${groupId}"] i`);
+    
+    if (group.classList.contains('hidden')) {
+        group.classList.remove('hidden');
+        if (icon) icon.className = 'fas fa-chevron-down';
+    } else {
+        group.classList.add('hidden');
+        if (icon) icon.className = 'fas fa-chevron-right';
+    }
+}
+
+// Keyboard Navigation Improvements
+document.addEventListener('keydown', (e) => {
+    // Tab navigation with Enter to edit
+    if (e.key === 'Enter' && document.activeElement.tagName === 'LABEL') {
+        const input = document.querySelector(`#${document.activeElement.getAttribute('for')}`);
+        if (input) {
+            input.focus();
+            input.select();
+        }
+    }
+    
+    // Escape to close modals
+    if (e.key === 'Escape') {
+        const modals = ['bulkOperationsModal', 'exportOptionsModal', 'templatesModal', 'statisticsModal', 'changePreviewModal', 'shortcutsModal'];
+        modals.forEach(modalId => {
+            const modal = document.getElementById(modalId);
+            if (modal && !modal.classList.contains('hidden')) {
+                if (modalId === 'bulkOperationsModal') closeBulkOperations();
+                else if (modalId === 'exportOptionsModal') closeExportOptions();
+                else if (modalId === 'templatesModal') closeTemplates();
+                else if (modalId === 'statisticsModal') closeStatistics();
+                else if (modalId === 'changePreviewModal') closeChangePreview();
+                else if (modalId === 'shortcutsModal') toggleShortcuts();
+            }
+        });
+    }
+});
 
 // Initialize
 showStatus('Ready to upload a document', 'info');
